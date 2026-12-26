@@ -29,9 +29,7 @@ const DB_PATH =
 
 // ---------- database ----------
 
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-const db = new DatabaseSync(DB_PATH);
-db.exec(`
+const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL UNIQUE,
@@ -128,17 +126,310 @@ CREATE TABLE IF NOT EXISTS honesty (
   finished_with_issues INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
-`);
+CREATE TABLE IF NOT EXISTS health_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  level TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
+`;
 
-const q = {
-  userByEmail: db.prepare("SELECT * FROM users WHERE email = ?"),
-  userById: db.prepare("SELECT * FROM users WHERE id = ?"),
-  sessionByHash: db.prepare("SELECT * FROM sessions WHERE token_hash = ?"),
-  hagbadById: db.prepare("SELECT * FROM hagbads WHERE id = ?"),
-  spotsOf: db.prepare("SELECT * FROM spots WHERE hagbad_id = ? ORDER BY position ASC"),
-  roundsOf: db.prepare("SELECT * FROM rounds WHERE hagbad_id = ? ORDER BY round_number ASC"),
-  honestyByKey: db.prepare("SELECT * FROM honesty WHERE key = ?"),
+function openDatabase() {
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  const handle = new DatabaseSync(DB_PATH);
+  handle.exec(SCHEMA_SQL); // every statement is IF NOT EXISTS — idempotent
+  return handle;
+}
+
+let db = openDatabase();
+
+function buildQueries() {
+  return {
+    userByEmail: db.prepare("SELECT * FROM users WHERE email = ?"),
+    userById: db.prepare("SELECT * FROM users WHERE id = ?"),
+    sessionByHash: db.prepare("SELECT * FROM sessions WHERE token_hash = ?"),
+    hagbadById: db.prepare("SELECT * FROM hagbads WHERE id = ?"),
+    spotsOf: db.prepare("SELECT * FROM spots WHERE hagbad_id = ? ORDER BY position ASC"),
+    roundsOf: db.prepare("SELECT * FROM rounds WHERE hagbad_id = ? ORDER BY round_number ASC"),
+    honestyByKey: db.prepare("SELECT * FROM honesty WHERE key = ?"),
+  };
+}
+
+let q = buildQueries();
+
+// Used by the watchdog when the database handle or file needs repair:
+// close the current handle, open the file again, re-run the (idempotent)
+// schema, and rebuild the prepared statements against the new handle.
+function reopenDatabase() {
+  try {
+    db.close();
+  } catch {
+    // Already broken or closed — reopening is the fix anyway.
+  }
+  db = openDatabase();
+  q = buildQueries();
+}
+
+// ---------- self-checks, self-fixes and alerts (watchdog) ----------
+//
+// The app watches itself so small problems are fixed before anyone
+// notices: a timer runs health checks every minute, repairs what it
+// safely can (a missing data folder, a stuck database handle, expired
+// sessions, log pruning), records every fix and incident in the
+// health_log table, and — only if the server itself stops answering —
+// exits so the hosting platform restarts it clean. GET /health exposes
+// the current state to an external monitor, and if ALERT_WEBHOOK_URL is
+// set, incidents and recoveries are POSTed there as they happen.
+
+let VERSION = "unknown";
+try {
+  VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version || VERSION;
+} catch {
+  // Version is informational only; never block startup on it.
+}
+
+const watchdogState = {
+  lastCheck: null,
+  ok: true,
+  consecutiveSelfFailures: 0,
+  lastHourlyAt: 0,
 };
+
+function sendAlert(level, kind, detail) {
+  const url = process.env.ALERT_WEBHOOK_URL;
+  if (!url) return; // unset: alerting is left to an external monitor
+  try {
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ level, kind, detail, time: new Date().toISOString() }),
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
+  } catch {
+    // Alerting must never affect the app.
+  }
+}
+
+function logHealth(level, kind, detail) {
+  try {
+    db.prepare("INSERT INTO health_log (ts, level, kind, detail) VALUES (?, ?, ?, ?)")
+      .run(Date.now(), level, kind, String(detail ?? "").slice(0, 500));
+  } catch {
+    // Logging must never crash the app — the watchdog may be logging
+    // precisely because the database is having trouble.
+  }
+  if (level === "incident" || level === "critical") sendAlert(level, kind, detail);
+}
+
+function dataDirWritable() {
+  const dir = path.dirname(DB_PATH);
+  const probe = path.join(dir, `.health-probe-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
+  fs.writeFileSync(probe, "ok");
+  fs.unlinkSync(probe);
+  return true;
+}
+
+function dbPing() {
+  db.prepare("SELECT 1").get();
+  return true;
+}
+
+function healthStatus() {
+  let dbOk = false;
+  try {
+    dbPing();
+    dbOk = true;
+  } catch {
+    dbOk = false;
+  }
+  let dirOk = false;
+  try {
+    dirOk = dataDirWritable();
+  } catch {
+    dirOk = false;
+  }
+  let lastFix = null;
+  let incidents24h = 0;
+  if (dbOk) {
+    try {
+      const row = db
+        .prepare("SELECT ts, kind FROM health_log WHERE level = 'fix' ORDER BY id DESC LIMIT 1")
+        .get();
+      if (row) lastFix = { time: new Date(row.ts).toISOString(), kind: row.kind };
+      const since = Date.now() - 24 * 3600 * 1000;
+      const counted = db
+        .prepare("SELECT COUNT(*) AS n FROM health_log WHERE ts >= ? AND level IN ('incident', 'critical')")
+        .get(since);
+      incidents24h = counted ? counted.n : 0;
+    } catch {
+      // Stats are best-effort; ok/db above are the load-bearing fields.
+    }
+  }
+  return {
+    ok: dbOk && dirOk,
+    time: new Date().toISOString(),
+    uptimeSeconds: Math.floor(process.uptime()),
+    db: dbOk ? "ok" : "error",
+    lastCheck: watchdogState.lastCheck,
+    lastFix,
+    incidents24h,
+    version: VERSION,
+  };
+}
+
+function checkpointIfWal() {
+  try {
+    const row = db.prepare("PRAGMA journal_mode").get();
+    const mode = row ? String(Object.values(row)[0] || "").toLowerCase() : "";
+    if (mode === "wal") db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch {
+    // Checkpointing is housekeeping; failure is not an incident.
+  }
+}
+
+function integrityOk() {
+  const row = db.prepare("PRAGMA integrity_check").get();
+  if (!row) return false;
+  return String(Object.values(row)[0]) === "ok";
+}
+
+async function runChecks(opts = {}) {
+  const result = { ok: true, checks: {} };
+  try {
+    // 1. Data directory: must exist and be writable. If it vanished,
+    //    recreate it and re-open the database inside it.
+    const dir = path.dirname(DB_PATH);
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+        reopenDatabase();
+        logHealth("fix", "data-dir-recreated", `Data directory was missing and was recreated: ${dir}`);
+      }
+      dataDirWritable();
+      result.checks.dataDir = true;
+    } catch (err) {
+      result.checks.dataDir = false;
+      result.ok = false;
+      logHealth("incident", "data-dir-not-writable", String((err && err.message) || err));
+    }
+
+    // 2. Database ping; a handle that errors is closed and re-opened once.
+    try {
+      dbPing();
+      result.checks.db = true;
+    } catch (err) {
+      try {
+        reopenDatabase();
+        dbPing();
+        result.checks.db = true;
+        logHealth("fix", "db-reopened", `Database did not answer and was re-opened: ${String((err && err.message) || err)}`);
+      } catch (err2) {
+        result.checks.db = false;
+        result.ok = false;
+        logHealth("critical", "db-unreachable", String((err2 && err2.message) || err2));
+      }
+    }
+
+    // 3. Routine self-maintenance: prune expired sessions.
+    try {
+      const info = db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
+      if (info.changes > 0) {
+        logHealth("fix", "sessions-pruned", `${info.changes} expired session(s) removed.`);
+      }
+      result.checks.pruneSessions = true;
+    } catch {
+      result.checks.pruneSessions = false;
+    }
+
+    // 4. Hourly: integrity check (plus a WAL checkpoint when WAL is in
+    //    use). A failed integrity check gets ONE repair attempt —
+    //    checkpoint and re-open — and is critical if it still fails.
+    //    Data is never deleted.
+    if (opts.forceHourly || Date.now() - watchdogState.lastHourlyAt >= 3600 * 1000) {
+      watchdogState.lastHourlyAt = Date.now();
+      try {
+        if (integrityOk()) {
+          checkpointIfWal();
+          result.checks.integrity = true;
+        } else {
+          let repaired = false;
+          try {
+            checkpointIfWal();
+            reopenDatabase();
+            repaired = integrityOk();
+          } catch {
+            repaired = false;
+          }
+          if (repaired) {
+            logHealth("fix", "integrity-repaired", "Integrity check failed once, then passed after a checkpoint and re-open.");
+            result.checks.integrity = true;
+          } else {
+            logHealth("critical", "integrity-failed", "Database integrity check failed and the repair attempt did not fix it. No data was deleted.");
+            result.checks.integrity = false;
+            result.ok = false;
+          }
+        }
+      } catch (err) {
+        logHealth("incident", "integrity-check-error", String((err && err.message) || err));
+        result.checks.integrity = false;
+      }
+    }
+
+    // 5. Self-request: the server must answer its own /health. Three
+    //    failures in a row mean the process is hung — exit so the host
+    //    (Render) restarts it clean. This is the ONLY watchdog exit,
+    //    and a single transient failure can never trigger it.
+    if (!opts.skipSelfRequest) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${PORT}/health`, {
+          signal: AbortSignal.timeout(5000),
+        });
+        await res.text();
+        if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+        watchdogState.consecutiveSelfFailures = 0;
+        result.checks.selfRequest = true;
+      } catch (err) {
+        watchdogState.consecutiveSelfFailures += 1;
+        result.checks.selfRequest = false;
+        const n = watchdogState.consecutiveSelfFailures;
+        if (n >= 3) {
+          logHealth(
+            "critical",
+            "self-check-failed",
+            `Self-request failed ${n} checks in a row (${String((err && err.message) || err)}). Exiting so the hosting platform restarts the service.`,
+          );
+          // Give the fire-and-forget alert a moment to leave, then exit.
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          process.exit(1);
+        }
+        logHealth("incident", "self-check-failed", `Self-request failed (${n} in a row): ${String((err && err.message) || err)}`);
+      }
+    }
+
+    // Keep only the newest 500 health_log rows.
+    try {
+      db.prepare("DELETE FROM health_log WHERE id NOT IN (SELECT id FROM health_log ORDER BY id DESC LIMIT 500)").run();
+    } catch {
+      // Pruning the log is housekeeping only.
+    }
+  } catch (err) {
+    // The watchdog itself must never crash the app.
+    result.ok = false;
+    logHealth("incident", "watchdog-error", String((err && err.message) || err));
+  }
+
+  const wasOk = watchdogState.ok;
+  watchdogState.lastCheck = new Date().toISOString();
+  watchdogState.ok = result.ok;
+  if (!wasOk && result.ok) {
+    logHealth("fix", "recovered", "All checks pass again.");
+    sendAlert("recovery", "recovered", "All checks pass again.");
+  }
+  return result;
+}
+
+const watchdog = { runChecks, state: watchdogState };
 
 // ---------- auth helpers (node:crypto) ----------
 //
@@ -1082,6 +1373,12 @@ function readBody(req) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/health" && req.method === "GET") {
+      // Public, no auth, no sensitive data — for uptime monitors and
+      // for the watchdog's own self-request.
+      const health = healthStatus();
+      return sendJson(res, health.ok ? 200 : 503, health);
+    }
     if (url.pathname.startsWith("/api/")) {
       if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed." });
       const action = decodeURIComponent(url.pathname.slice("/api/".length));
@@ -1128,6 +1425,22 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`Hagbad Calculator listening on port ${PORT} (db: ${DB_PATH})`);
-});
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`Hagbad Calculator listening on port ${PORT} (db: ${DB_PATH})`);
+  });
+  // Watchdog: check (and fix) every minute. The timer is unref'd so it
+  // never keeps the process alive on its own.
+  const watchdogTimer = setInterval(() => {
+    runChecks().catch(() => {});
+  }, 60 * 1000);
+  watchdogTimer.unref();
+}
+
+module.exports = {
+  server,
+  watchdog,
+  healthStatus,
+  logHealth,
+  getDb: () => db,
+};
