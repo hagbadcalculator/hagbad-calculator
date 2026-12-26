@@ -3,7 +3,8 @@
 // sign-up, sign-in, wrong-password refusal, hagbad creation, payment
 // marking with a rising collected total, close-round refusal, swaps with
 // organizer approval, the Simplified 12-month cap, the public board
-// (facts only), and the organizers-only honesty boundary.
+// (facts only), the organizers-only honesty boundary, the self-check
+// watchdog, and the automatic daily database backups.
 "use strict";
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -219,11 +220,13 @@ async function main() {
     const health = await healthRes.json().catch(() => ({}));
     check("GET /health returns ok:true on a healthy app", healthRes.status === 200 && health.ok === true && health.db === "ok", JSON.stringify(health));
     check(
-      "/health carries time/uptime/version/incidents and NO sensitive data",
+      "/health carries time/uptime/version/incidents/backup fields and NO sensitive data",
       typeof health.time === "string" &&
         health.uptimeSeconds >= 0 &&
-        health.version === "1.0.0" &&
+        health.version === "1.1.0" &&
         health.incidents24h === 0 &&
+        typeof health.backups === "number" &&
+        (health.lastBackup === null || typeof health.lastBackup === "string") &&
         !JSON.stringify(health).includes("example.com") &&
         !("email" in health) &&
         !("users" in health),
@@ -233,21 +236,26 @@ async function main() {
     fs.rmSync(DB, { force: true });
   }
 
-  // --- watchdog: fresh init, forced check run, session prune, health_log ---
+  // --- watchdog: fresh init, forced check run, session prune, health_log,
+  // --- and the automatic daily backup (create, validate, prune, report) ---
   // server.js is required in a child process (it only listens when run as
-  // main), with its own fresh temp DB: init must create everything, a
-  // forced check run must pass, an expired session must be pruned, and
-  // the prune must land in health_log as a fix that /health can see.
+  // main), with its own fresh temp DB in its own temp folder: init must
+  // create everything, a forced check run must pass, an expired session
+  // must be pruned, the prune must land in health_log as a fix that
+  // /health can see, and the backup routine must write a valid snapshot
+  // into <data dir>/backups, keep at most 7, and show up in /health.
   const { execFileSync } = require("node:child_process");
   const pathMod = require("node:path");
-  const WD_DB = "/tmp/hagbad-watchdog.db";
-  fs.rmSync(WD_DB, { force: true });
+  const WD_DIR = "/tmp/hagbad-wd-test";
+  const WD_DB = pathMod.join(WD_DIR, "hagbad-watchdog.db");
+  fs.rmSync(WD_DIR, { recursive: true, force: true });
   const wdScript = [
     "const app = require(" + JSON.stringify(pathMod.join(__dirname, "server.js")) + ");",
     "(async () => {",
     "  const out = {};",
     "  out.hasRunChecks = !!(app.watchdog && typeof app.watchdog.runChecks === 'function');",
     "  out.hasHealthStatus = typeof app.healthStatus === 'function';",
+    "  out.hasCreateBackup = typeof app.createBackup === 'function';",
     "  const db = app.getDb();",
     "  const tables = db.prepare(\"SELECT name FROM sqlite_master WHERE type = 'table'\").all().map((r) => r.name);",
     "  out.initCreatedAll = ['users', 'sessions', 'hagbads', 'health_log'].every((t) => tables.includes(t));",
@@ -259,6 +267,25 @@ async function main() {
     "  out.fixLogged = !!fix;",
     "  const h = app.healthStatus();",
     "  out.healthOk = h.ok === true && h.db === 'ok' && !!h.lastFix && h.lastFix.kind === 'sessions-pruned';",
+    "  const fsx = require('node:fs');",
+    "  const pathx = require('node:path');",
+    "  const { DatabaseSync } = require('node:sqlite');",
+    "  const bdir = pathx.join(pathx.dirname(process.env.HAGBAD_DB), 'backups');",
+    "  const nameRe = /^hagbad-\\d{8}-\\d{6}\\.db$/;",
+    "  const b2 = app.createBackup();",
+    "  out.backupCreated = !!b2 && fsx.existsSync(b2) && pathx.dirname(b2) === bdir && nameRe.test(pathx.basename(b2));",
+    "  let snapTables = [];",
+    "  try { const snap = new DatabaseSync(b2, { readOnly: true }); snapTables = snap.prepare(\"SELECT name FROM sqlite_master WHERE type = 'table'\").all().map((r) => r.name); snap.close(); } catch {}",
+    "  out.backupValid = ['users', 'hagbads', 'health_log'].every((t) => snapTables.includes(t));",
+    "  out.backupLogged = !!db.prepare(\"SELECT * FROM health_log WHERE level = 'fix' AND kind = 'backup-created' ORDER BY id DESC LIMIT 1\").get();",
+    "  const realOnes = new Set(fsx.readdirSync(bdir).filter((n) => nameRe.test(n)));",
+    "  for (let i = 0; i < 8; i++) { const fp = pathx.join(bdir, 'hagbad-20000101-00000' + i + '.db'); fsx.writeFileSync(fp, 'not a database'); const old = new Date(2000, 0, 1, 0, 0, i); fsx.utimesSync(fp, old, old); }",
+    "  const b3 = app.createBackup();",
+    "  if (b3) realOnes.add(pathx.basename(b3));",
+    "  const kept = fsx.readdirSync(bdir).filter((n) => nameRe.test(n));",
+    "  out.prunedTo7 = kept.length === 7 && [...realOnes].every((n) => kept.includes(n));",
+    "  const h2 = app.healthStatus();",
+    "  out.healthBackup = h2.version === '1.1.0' && h2.backups === 7 && typeof h2.lastBackup === 'string';",
     "  console.log(JSON.stringify(out));",
     "  process.exit(0);",
     "})().catch((e) => { console.error(e); process.exit(1); });",
@@ -280,7 +307,13 @@ async function main() {
   check("expired session pruned by the watchdog", !!wd && wd.expiredPruned === true);
   check("health_log records the fix (sessions-pruned)", !!wd && wd.fixLogged === true);
   check("healthStatus shows the fix as lastFix and stays ok", !!wd && wd.healthOk === true);
-  fs.rmSync(WD_DB, { force: true });
+  check("backup function exported (createBackup)", !!wd && wd.hasCreateBackup === true);
+  check("backup file created in the backups folder with the dated name", !!wd && wd.backupCreated === true);
+  check("backup file opens as a valid SQLite database with the app tables", !!wd && wd.backupValid === true);
+  check("health_log records the backup (backup-created fix)", !!wd && wd.backupLogged === true);
+  check("backup pruning keeps only the newest 7 (real backups survive)", !!wd && wd.prunedTo7 === true);
+  check("healthStatus reports lastBackup, backups=7 and version 1.1.0", !!wd && wd.healthBackup === true);
+  fs.rmSync(WD_DIR, { recursive: true, force: true });
 
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
   process.exit(failures === 0 ? 0 : 1);

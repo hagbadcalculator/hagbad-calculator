@@ -176,7 +176,8 @@ function reopenDatabase() {
 // The app watches itself so small problems are fixed before anyone
 // notices: a timer runs health checks every minute, repairs what it
 // safely can (a missing data folder, a stuck database handle, expired
-// sessions, log pruning), records every fix and incident in the
+// sessions, log pruning), writes a daily database backup (newest 7
+// kept), records every fix and incident in the
 // health_log table, and — only if the server itself stops answering —
 // exits so the hosting platform restarts it clean. GET /health exposes
 // the current state to an external monitor, and if ALERT_WEBHOOK_URL is
@@ -194,6 +195,7 @@ const watchdogState = {
   ok: true,
   consecutiveSelfFailures: 0,
   lastHourlyAt: 0,
+  lastBackupAt: 0,
 };
 
 function sendAlert(level, kind, detail) {
@@ -249,6 +251,12 @@ function healthStatus() {
   } catch {
     dirOk = false;
   }
+  let backup = { lastBackup: null, count: 0 };
+  try {
+    backup = backupInfo();
+  } catch {
+    // Backup stats are best-effort, like the health_log stats below.
+  }
   let lastFix = null;
   let incidents24h = 0;
   if (dbOk) {
@@ -274,6 +282,8 @@ function healthStatus() {
     lastCheck: watchdogState.lastCheck,
     lastFix,
     incidents24h,
+    lastBackup: backup.lastBackup,
+    backups: backup.count,
     version: VERSION,
   };
 }
@@ -292,6 +302,107 @@ function integrityOk() {
   const row = db.prepare("PRAGMA integrity_check").get();
   if (!row) return false;
   return String(Object.values(row)[0]) === "ok";
+}
+
+// ---------- automatic daily backups ----------
+//
+// Once every 24 hours the watchdog writes a consistent snapshot of the
+// live database into a `backups` subfolder of the data directory, named
+// hagbad-YYYYMMDD-HHmmss.db, and keeps only the newest 7. VACUUM INTO
+// produces a complete, self-contained copy that is safe to take while
+// the app is running. The "is one due?" test reads the newest backup
+// file's mtime from disk (not just memory), so a restart neither skips
+// a due backup nor makes a duplicate — and a fresh deploy, which has no
+// backups yet, gets its first one on the watchdog's first run. A failed
+// backup is logged as an incident and never crashes or blocks the app.
+
+const BACKUP_KEEP = 7;
+const BACKUP_INTERVAL_MS = 24 * 3600 * 1000;
+const BACKUP_NAME_RE = /^hagbad-\d{8}-\d{6}\.db$/;
+
+function backupsDir() {
+  return path.join(path.dirname(DB_PATH), "backups");
+}
+
+function backupFileName(when) {
+  const p2 = (n) => String(n).padStart(2, "0");
+  const stamp =
+    `${when.getFullYear()}${p2(when.getMonth() + 1)}${p2(when.getDate())}` +
+    `-${p2(when.getHours())}${p2(when.getMinutes())}${p2(when.getSeconds())}`;
+  return `hagbad-${stamp}.db`;
+}
+
+function listBackups() {
+  try {
+    const dir = backupsDir();
+    if (!fs.existsSync(dir)) return [];
+    return fs
+      .readdirSync(dir)
+      .filter((name) => BACKUP_NAME_RE.test(name))
+      .map((name) => {
+        const full = path.join(dir, name);
+        let mtimeMs = 0;
+        try {
+          mtimeMs = fs.statSync(full).mtimeMs;
+        } catch {
+          // A file that vanished mid-scan sorts as oldest and is skipped.
+        }
+        return { name, path: full, mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? 1 : -1));
+  } catch {
+    return [];
+  }
+}
+
+function backupInfo() {
+  const files = listBackups();
+  return {
+    lastBackup: files.length ? new Date(files[0].mtimeMs).toISOString() : null,
+    count: files.length,
+  };
+}
+
+function pruneBackups() {
+  for (const file of listBackups().slice(BACKUP_KEEP)) {
+    try {
+      fs.unlinkSync(file.path);
+    } catch {
+      // A backup that cannot be deleted is retried on the next backup.
+    }
+  }
+}
+
+function createBackup() {
+  try {
+    const dir = backupsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    // Two backups in the same second would collide on the file name;
+    // step the stamp forward until it is unique (VACUUM INTO refuses
+    // to overwrite an existing file).
+    let when = new Date();
+    let target = path.join(dir, backupFileName(when));
+    while (fs.existsSync(target)) {
+      when = new Date(when.getTime() + 1000);
+      target = path.join(dir, backupFileName(when));
+    }
+    db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    pruneBackups();
+    watchdogState.lastBackupAt = Date.now();
+    logHealth("fix", "backup-created", `Database backup written: ${path.basename(target)}`);
+    return target;
+  } catch (err) {
+    logHealth("incident", "backup-failed", String((err && err.message) || err));
+    return null;
+  }
+}
+
+function maybeBackup() {
+  const files = listBackups();
+  const newestOnDisk = files.length ? files[0].mtimeMs : 0;
+  const last = Math.max(watchdogState.lastBackupAt || 0, newestOnDisk);
+  if (last && Date.now() - last < BACKUP_INTERVAL_MS) return null;
+  return createBackup();
 }
 
 async function runChecks(opts = {}) {
@@ -331,7 +442,19 @@ async function runChecks(opts = {}) {
       }
     }
 
-    // 3. Routine self-maintenance: prune expired sessions.
+    // 3. Daily backup: create one when the newest backup on disk is
+    //    more than 24 hours old (or none exists yet — e.g. the first
+    //    watchdog run after startup). Runs before the session prune so
+    //    a "backup-created" fix never masks a later fix in lastFix.
+    //    createBackup logs its own success/failure and never throws.
+    try {
+      maybeBackup();
+      result.checks.backup = true;
+    } catch {
+      result.checks.backup = false;
+    }
+
+    // 4. Routine self-maintenance: prune expired sessions.
     try {
       const info = db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
       if (info.changes > 0) {
@@ -342,7 +465,7 @@ async function runChecks(opts = {}) {
       result.checks.pruneSessions = false;
     }
 
-    // 4. Hourly: integrity check (plus a WAL checkpoint when WAL is in
+    // 5. Hourly: integrity check (plus a WAL checkpoint when WAL is in
     //    use). A failed integrity check gets ONE repair attempt —
     //    checkpoint and re-open — and is critical if it still fails.
     //    Data is never deleted.
@@ -376,7 +499,7 @@ async function runChecks(opts = {}) {
       }
     }
 
-    // 5. Self-request: the server must answer its own /health. Three
+    // 6. Self-request: the server must answer its own /health. Three
     //    failures in a row mean the process is hung — exit so the host
     //    (Render) restarts it clean. This is the ONLY watchdog exit,
     //    and a single transient failure can never trigger it.
@@ -429,7 +552,7 @@ async function runChecks(opts = {}) {
   return result;
 }
 
-const watchdog = { runChecks, state: watchdogState };
+const watchdog = { runChecks, createBackup, state: watchdogState };
 
 // ---------- auth helpers (node:crypto) ----------
 //
@@ -1442,5 +1565,7 @@ module.exports = {
   watchdog,
   healthStatus,
   logHealth,
+  createBackup,
+  backupInfo,
   getDb: () => db,
 };

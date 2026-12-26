@@ -47,7 +47,8 @@ notices:
 
 - **`GET /health`** (no sign-in needed, no sensitive data) returns JSON:
   `ok`, `time`, `uptimeSeconds`, `db` (`"ok"`/`"error"`), `lastCheck`,
-  `lastFix`, `incidents24h` and `version`. `ok` is true only when the
+  `lastFix`, `incidents24h`, `lastBackup`, `backups` and `version`.
+  `ok` is true only when the
   database answers a `SELECT 1` **and** the data directory is writable.
   Point any uptime monitor at this address.
 - **Watchdog:** every 60 seconds the server checks its database and its
@@ -65,6 +66,17 @@ notices:
   three checks in a row, it logs a critical incident and exits, so the
   hosting platform (e.g. Render) restarts it clean. A single transient
   failure never triggers this.
+- **Automatic backups:** once every 24 hours the watchdog writes a
+  consistent snapshot of the database (via `VACUUM INTO`, safe while
+  the app is running) into a `backups` folder inside the data
+  directory, named `hagbad-YYYYMMDD-HHmmss.db`. The first watchdog run
+  after startup makes one if no fresh backup exists, so a new deploy
+  is protected right away; the newest backup's time is read from disk,
+  so a restart neither skips a due backup nor makes a duplicate. Only
+  the newest **7** backups are kept. `/health` reports `lastBackup`
+  (when the newest backup was written) and `backups` (how many are
+  kept), and every backup is recorded in `health_log` — a failed
+  backup is logged as an incident and never blocks the app.
 - **Alerts:** set the `ALERT_WEBHOOK_URL` environment variable and the
   app POSTs `{level, kind, detail, time}` JSON to it on every incident
   and critical event, and once more when everything is healthy again
