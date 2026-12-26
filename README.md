@@ -40,6 +40,37 @@ public/
 data/              Created at runtime — holds hagbad.db (not in git).
 ```
 
+## Self-checks and alerts
+
+The app watches itself so small problems are fixed before anyone
+notices:
+
+- **`GET /health`** (no sign-in needed, no sensitive data) returns JSON:
+  `ok`, `time`, `uptimeSeconds`, `db` (`"ok"`/`"error"`), `lastCheck`,
+  `lastFix`, `incidents24h` and `version`. `ok` is true only when the
+  database answers a `SELECT 1` **and** the data directory is writable.
+  Point any uptime monitor at this address.
+- **Watchdog:** every 60 seconds the server checks its database and its
+  data directory, prunes expired sessions, and asks itself for
+  `/health`. Every hour it also runs a database integrity check (plus a
+  WAL checkpoint when WAL is in use).
+- **What it fixes itself:** a missing data directory is recreated and
+  the database re-opened and re-initialized; a database handle that
+  stops answering is closed and re-opened; a failed integrity check
+  gets one repair attempt (checkpoint + re-open) and is marked critical
+  if it still fails. The watchdog **never deletes data**. Every fix and
+  incident is recorded in the `health_log` table (newest 500 rows
+  kept).
+- **Last resort:** if the server fails to answer its own `/health`
+  three checks in a row, it logs a critical incident and exits, so the
+  hosting platform (e.g. Render) restarts it clean. A single transient
+  failure never triggers this.
+- **Alerts:** set the `ALERT_WEBHOOK_URL` environment variable and the
+  app POSTs `{level, kind, detail, time}` JSON to it on every incident
+  and critical event, and once more when everything is healthy again
+  (recovery). If the variable is unset, alerting is left to an external
+  monitor reading `/health`.
+
 ## Security notes
 
 - Passwords: PBKDF2-HMAC-SHA-256, per-user random salt, 600,000
