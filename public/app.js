@@ -176,7 +176,8 @@ function renderAuth(board) {
       <label>${esc(d.password)}</label>
       <input id="auth-password" type="password" autocomplete="current-password">
       <button class="primary big" onclick="doSignIn()">${esc(d.signIn)}</button>
-      <button class="big" onclick="authMode='signup';render()">${esc(d.noAccountYet)}</button>`
+      <button class="big" onclick="authMode='signup';render()">${esc(d.noAccountYet)}</button>
+      <p class="note">${esc(d.shareWarning)}</p>`
       : `
       <label>${esc(d.yourName)}</label>
       <input id="auth-name" type="text" autocomplete="name">
@@ -185,7 +186,9 @@ function renderAuth(board) {
       <label>${esc(d.password)}</label>
       <input id="auth-password" type="password" autocomplete="new-password">
       <p class="dim small">${esc(d.passwordHint)}</p>
-      <button class="primary big" onclick="doSignUp()">${esc(d.createAccount)}</button>
+      <button class="primary big" onclick="doSignUp(false)">${esc(d.createAccount)}</button>
+      <p class="dim">${esc(d.freeMemberOffer)}</p>
+      <button class="big" onclick="doSignUp(true)">${esc(d.createFreeMember)}</button>
       <button class="big" onclick="authMode='signin';render()">${esc(d.haveAccount)}</button>`;
   app().innerHTML = header() + `<div class="card">${form}</div>` + boardHtml(board);
 }
@@ -200,14 +203,16 @@ async function doSignIn() {
     state.token = token;
     localStorage.setItem("hagbad-token", token);
     state.user = user;
-    state.view = user.pkg === "none" ? "packages" : "dashboard";
+    // Free member accounts (no package) land on the dashboard, where
+    // their hagbads and their own honesty record live (Rule 33).
+    state.view = "dashboard";
   } catch (e) {
     state.error = e.message;
   }
   render();
 }
 
-async function doSignUp() {
+async function doSignUp(asMember) {
   state.error = null;
   try {
     const { token, user } = await api("signUp", {
@@ -218,7 +223,9 @@ async function doSignUp() {
     state.token = token;
     localStorage.setItem("hagbad-token", token);
     state.user = user;
-    state.view = "packages";
+    // The free member path skips the packages screen entirely; the
+    // organizer path goes there to choose a package.
+    state.view = asMember ? "dashboard" : "packages";
   } catch (e) {
     state.error = e.message;
   }
@@ -306,7 +313,7 @@ function renderPackages() {
      ${pkgCard("full", d.pkgFull, "13.87", [d.pkg2a, d.pkg2b, d.pkg2c, d.pkg2d, d.pkg2e, d.pkg2f, d.pkg2g, d.pkg2h])}
      <p class="note">${esc(d.cycleCapNote)}</p>
      <p class="dim">${esc(d.cardNote)}</p>
-     ${u.pkg !== "none" ? `<button class="big" onclick="state.view='dashboard';render()">${esc(d.back)}</button>` : ""}`;
+     ${u.pkg !== "none" ? `<button class="big" onclick="state.view='dashboard';render()">${esc(d.back)}</button>` : `<button class="big" onclick="state.view='dashboard';render()">${esc(d.freeContinue)}</button>`}`;
 }
 
 async function choosePackage(pkg) {
@@ -373,8 +380,13 @@ function renderDashboard(dash, board) {
         ? `<div class="card"><h3>${esc(d.successRate)}</h3><p class="scorebig" dir="ltr">${dash.successRate}%</p><p class="dim">${dash.finishedCount} ${esc(d.finishedCount)}</p></div>`
         : ""
     }
+    ${
+      u.pkg === "none"
+        ? `<div class="card"><p><strong>${esc(d.freeMember)}</strong></p><p class="dim">${esc(d.freeMemberNote)}</p></div>`
+        : ""
+    }
     <div class="card">
-      <p><strong>${esc(d.currentPkg)}:</strong> ${u.pkg === "full" ? esc(d.pkgFull) : u.pkg === "simplified" ? esc(d.pkgSimplified) : "—"}
+      <p><strong>${esc(d.currentPkg)}:</strong> ${u.pkg === "full" ? esc(d.pkgFull) : u.pkg === "simplified" ? esc(d.pkgSimplified) : esc(d.freeMember)}
       ${u.freeUntil ? ` · ${esc(d.freeUntil)} ${esc(new Date(u.freeUntil).toLocaleDateString())}` : ""}</p>
       <button onclick="state.view='packages';render()">${esc(d.choosePackage)}</button>
     </div>
@@ -401,6 +413,9 @@ let wiz = null;
 
 function startSetup() {
   if (state.user.pkg === "none") {
+    // Creating a hagbad needs a package (Rule 33) — say so plainly,
+    // then show the packages.
+    state.error = t().packageNeeded;
     state.view = "packages";
     render();
     return;
@@ -665,6 +680,9 @@ async function wizFinish() {
     state.error = e.message;
     // The Simplified 12-month message deserves to be seen in full.
     if (e.message.includes("12 months")) state.error = `${d.cycleTooLong} (${e.message})`;
+    // Rule 33 active-hagbad limits, in the reader's own language.
+    if (e.message.includes("1 hagbad at a time")) state.error = d.simpActiveLimit;
+    if (e.message.includes("3 hagbads at a time")) state.error = d.fullActiveLimit;
   }
   render();
 }
@@ -964,7 +982,7 @@ async function render() {
         if (user) {
           state.user = user;
           state.honesty = honesty;
-          state.view = user.pkg === "none" ? "packages" : "dashboard";
+          state.view = "dashboard";
         } else {
           state.token = null;
           localStorage.removeItem("hagbad-token");
