@@ -330,7 +330,7 @@ async function main() {
       homeText.includes('rel="manifest"') && homeText.includes("apple-touch-icon") && homeText.includes('name="theme-color"'),
     );
 
-    // --- wrapped pot label (v1.3.0, Rule 30 redesign; amount straightened v1.3.3) ---
+    // --- wrapped pot label (v1.3.0, Rule 30 redesign; amount straightened v1.3.4) ---
     const appJs = await (await fetch(`${BASE}/app.js`)).text();
     const css = await (await fetch(`${BASE}/styles.css`)).text();
     check(
@@ -353,7 +353,7 @@ async function main() {
       "/health carries time/uptime/version/incidents/backup fields and NO sensitive data",
       typeof health.time === "string" &&
         health.uptimeSeconds >= 0 &&
-        health.version === "1.3.3" &&
+        health.version === "1.3.4" &&
         health.incidents24h === 0 &&
         typeof health.backups === "number" &&
         (health.lastBackup === null || typeof health.lastBackup === "string") &&
@@ -415,7 +415,7 @@ async function main() {
     "  const kept = fsx.readdirSync(bdir).filter((n) => nameRe.test(n));",
     "  out.prunedTo7 = kept.length === 7 && [...realOnes].every((n) => kept.includes(n));",
     "  const h2 = app.healthStatus();",
-    "  out.healthBackup = h2.version === '1.3.3' && h2.backups === 7 && typeof h2.lastBackup === 'string';",
+    "  out.healthBackup = h2.version === '1.3.4' && h2.backups === 7 && typeof h2.lastBackup === 'string';",
     "  console.log(JSON.stringify(out));",
     "  process.exit(0);",
     "})().catch((e) => { console.error(e); process.exit(1); });",
@@ -442,7 +442,7 @@ async function main() {
   check("backup file opens as a valid SQLite database with the app tables", !!wd && wd.backupValid === true);
   check("health_log records the backup (backup-created fix)", !!wd && wd.backupLogged === true);
   check("backup pruning keeps only the newest 7 (real backups survive)", !!wd && wd.prunedTo7 === true);
-  check("healthStatus reports lastBackup, backups=7 and version 1.3.3", !!wd && wd.healthBackup === true);
+  check("healthStatus reports lastBackup, backups=7 and version 1.3.4", !!wd && wd.healthBackup === true);
   fs.rmSync(WD_DIR, { recursive: true, force: true });
 
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);

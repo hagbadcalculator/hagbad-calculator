@@ -39,6 +39,10 @@ but nothing goes live untested.
 
 ## Version history
 
+- **1.3.4** — bigger text, round two (Dec 27, 2026): Abir saw the
+  v1.3.3 picture and said "Bigger still," so the scale went up
+  again — body 21→24px, h1 38→44, h2 31→36, h3 26→30, small
+  17→19, buttons and inputs 1.25→1.4rem, big buttons 1.45→1.6rem.
 - **1.3.3** — bigger text (Dec 27, 2026): at Abir's direction during
   her phone check ("can the texts/fonts be bigger"), the app's type
   scale went up throughout — body 18→21px, headings up (h1 33→38,
