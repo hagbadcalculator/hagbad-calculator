@@ -39,6 +39,15 @@ but nothing goes live untested.
 
 ## Version history
 
+- **1.3.7** — new app icon (Dec 27, 2026): Abir installed the app
+  (the v1.3.6 fix worked) and asked for the labeled pot on the
+  icon. After seeing options (plain pot / labeled $1,000 / blank
+  label / $0 / $0.0), she confirmed "keep this one" = the approved
+  labeled pot with "$1,000 — 10 x $100 each round." All four icon
+  files rebuilt from the approved artwork
+  (gold-pot-label-wrapped-approved-2026-12-27.png); the maskable
+  icon sits at 80% on the artwork's own green. Service-worker
+  cache bumped so phones pick up the new icon.
 - **1.3.6** — installable app fix (Dec 27, 2026): Abir reported
   the app "is not downloading to my phone." Abi's own check found
   the cause: the app had a manifest and icons but NO service
