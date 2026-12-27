@@ -125,14 +125,24 @@ hr.sep { border: none; border-top: 2px solid var(--border); margin: 22px 0; }
 .pot-display img.fill {
   position: absolute; inset: 0; height: 100%; width: 100%; border-radius: 24px;
 }
-.pot-plaque {
-  position: absolute; left: 15%; right: 15%; top: 57%;
-  border-radius: 16px; border: 2px solid var(--gold);
-  background: var(--accent-deep); padding: 2.5cqw 8px; text-align: center;
-  box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+/* The label wraps the pot (Rule 30, Dec 27, 2026): an SVG band laid over
+   the pot artwork (viewBox matches the 1616x1520 artwork, so it scales
+   exactly with the pot). Its top and bottom edges curve up at the sides
+   like a label stuck around the pot, and it sits higher on the body. The
+   sub-line runs on a matching curved text path; the AMOUNT runs straight
+   and level on a horizontal path so its digits sit on one even baseline
+   (v1.3.1). */
+.pot-label {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none;
 }
-.pot-amount {
-  margin: 0; line-height: 1; font-weight: 900; color: var(--gold-bright);
-  font-size: 9cqw; font-variant-numeric: tabular-nums;
+.pot-label-shape {
+  fill: var(--accent-deep); stroke: var(--gold); stroke-width: 5;
+  filter: drop-shadow(0 12px 16px rgba(0,0,0,0.35));
 }
-.pot-sub { margin: 1.5cqw 0 0; line-height: 1.25; font-weight: bold; color: #fff; font-size: 4.2cqw; }
+.pot-amount-txt {
+  font-size: 140px; font-weight: 900; fill: var(--gold-bright);
+  font-variant-numeric: tabular-nums;
+}
+.pot-sub-txt { font-size: 64px; font-weight: bold; fill: #fff; }
+.pot-sub-num { direction: ltr; unicode-bidi: isolate; }

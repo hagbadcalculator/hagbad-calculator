@@ -73,14 +73,27 @@ const potAnims = new Map();
 
 function potDisplay(id, currency, contribution, spotsCount, value) {
   const full = contribution * spotsCount;
+  // Rule 30 (Dec 27, 2026): the amount sits on a deep-green label that WRAPS
+  // the pot — an SVG band whose top and bottom edges curve up at the sides,
+  // sitting higher on the pot body, with the white sub-line following the
+  // same curve on a text path. The AMOUNT runs STRAIGHT and level on a
+  // horizontal text path (v1.3.1 fix: on the curve its digits sat crooked,
+  // at slightly different heights/angles). The amount textPath carries
+  // class "pot-amount" so animatePots() can keep counting it up exactly as
+  // before; the amount itself always runs LTR.
   return `
   <div class="pot-display" data-pot="${id}" data-value="${value}" data-full="${full}">
     <img class="base" src="/assets/gold-pot-empty.webp" alt="">
     <img class="fill" src="/assets/gold-pot.webp" alt="" aria-hidden="true">
-    <div class="pot-plaque">
-      <p class="pot-amount" dir="ltr">${money(currency, 0)}</p>
-      <p class="pot-sub"><span dir="ltr">${spotsCount} × ${money(currency, contribution)}</span> ${esc(t().eachRound)}</p>
-    </div>
+    <svg class="pot-label" viewBox="0 0 1616 1520" aria-hidden="true" focusable="false">
+      <defs>
+        <path id="pot-amt-${id}" d="M 296,912 L 1320,912" fill="none"></path>
+        <path id="pot-sub-${id}" d="M 326,936 Q 808,1044 1290,936" fill="none"></path>
+      </defs>
+      <path class="pot-label-shape" d="M 282,716 Q 808,824 1334,716 Q 1364,718 1364,748 L 1364,936 Q 1364,966 1334,968 Q 808,1076 282,968 Q 252,966 252,936 L 252,748 Q 252,718 282,716 Z"></path>
+      <text class="pot-amount-txt" dir="ltr"><textPath class="pot-amount" href="#pot-amt-${id}" startOffset="50%" text-anchor="middle">${money(currency, 0)}</textPath></text>
+      <text class="pot-sub-txt"><textPath class="pot-sub" href="#pot-sub-${id}" startOffset="50%" text-anchor="middle"><tspan class="pot-sub-num">${spotsCount} × ${money(currency, contribution)}</tspan> ${esc(t().eachRound)}</textPath></text>
+    </svg>
   </div>`;
 }
 
