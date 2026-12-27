@@ -304,6 +304,47 @@ async function main() {
     const potEmpty = await fetch(`${BASE}/assets/gold-pot-empty.webp`);
     check("empty pot artwork served", potEmpty.status === 200);
 
+    // --- PWA manifest + home-screen icons (v1.2.1) ---
+    const manifestRes = await fetch(`${BASE}/manifest.json`);
+    const manifest = await manifestRes.json().catch(() => ({}));
+    check(
+      "GET /manifest.json returns the app manifest",
+      manifestRes.status === 200 &&
+        (manifestRes.headers.get("content-type") || "").includes("json") &&
+        manifest.name === "Hagbad Calculator" &&
+        manifest.short_name === "Hagbad" &&
+        manifest.display === "standalone" &&
+        manifest.start_url === "/" &&
+        Array.isArray(manifest.icons) &&
+        manifest.icons.length >= 3,
+      JSON.stringify(manifest).slice(0, 200),
+    );
+    const iconPaths = ["/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png", "/icons/apple-touch-icon.png"];
+    for (const p of iconPaths) {
+      const r = await fetch(`${BASE}${p}`);
+      check(`GET ${p} served as PNG`, r.status === 200 && (r.headers.get("content-type") || "").includes("image/png"));
+      await r.arrayBuffer();
+    }
+    check(
+      "home page links the manifest and apple-touch-icon",
+      homeText.includes('rel="manifest"') && homeText.includes("apple-touch-icon") && homeText.includes('name="theme-color"'),
+    );
+
+    // --- wrapped pot label (v1.3.0, Rule 30 redesign; amount straightened v1.3.1) ---
+    const appJs = await (await fetch(`${BASE}/app.js`)).text();
+    const css = await (await fetch(`${BASE}/styles.css`)).text();
+    check(
+      "pot label is the wrapped SVG band (curved shape, amount straight + level, sub-line curved), flat plaque gone",
+      appJs.includes('class="pot-label"') &&
+        appJs.includes("pot-label-shape") &&
+        appJs.includes("<textPath") &&
+        appJs.includes('class="pot-amount"') &&
+        appJs.includes('d="M 296,912 L 1320,912"') &&
+        !appJs.includes("pot-plaque") &&
+        css.includes(".pot-label-shape") &&
+        !css.includes(".pot-plaque"),
+    );
+
     // --- self-check endpoint ---
     const healthRes = await fetch(`${BASE}/health`);
     const health = await healthRes.json().catch(() => ({}));
@@ -312,7 +353,7 @@ async function main() {
       "/health carries time/uptime/version/incidents/backup fields and NO sensitive data",
       typeof health.time === "string" &&
         health.uptimeSeconds >= 0 &&
-        health.version === "1.2.0" &&
+        health.version === "1.3.1" &&
         health.incidents24h === 0 &&
         typeof health.backups === "number" &&
         (health.lastBackup === null || typeof health.lastBackup === "string") &&
@@ -374,7 +415,7 @@ async function main() {
     "  const kept = fsx.readdirSync(bdir).filter((n) => nameRe.test(n));",
     "  out.prunedTo7 = kept.length === 7 && [...realOnes].every((n) => kept.includes(n));",
     "  const h2 = app.healthStatus();",
-    "  out.healthBackup = h2.version === '1.2.0' && h2.backups === 7 && typeof h2.lastBackup === 'string';",
+    "  out.healthBackup = h2.version === '1.3.1' && h2.backups === 7 && typeof h2.lastBackup === 'string';",
     "  console.log(JSON.stringify(out));",
     "  process.exit(0);",
     "})().catch((e) => { console.error(e); process.exit(1); });",
@@ -401,7 +442,7 @@ async function main() {
   check("backup file opens as a valid SQLite database with the app tables", !!wd && wd.backupValid === true);
   check("health_log records the backup (backup-created fix)", !!wd && wd.backupLogged === true);
   check("backup pruning keeps only the newest 7 (real backups survive)", !!wd && wd.prunedTo7 === true);
-  check("healthStatus reports lastBackup, backups=7 and version 1.2.0", !!wd && wd.healthBackup === true);
+  check("healthStatus reports lastBackup, backups=7 and version 1.3.1", !!wd && wd.healthBackup === true);
   fs.rmSync(WD_DIR, { recursive: true, force: true });
 
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);

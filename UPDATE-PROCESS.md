@@ -39,10 +39,36 @@ but nothing goes live untested.
 
 ## Version history
 
+- **1.3.1** — pot amount straightened (Dec 27, 2026): Abir spotted
+  that the amount's digits sat crooked on the curved text path
+  ("the 000 are little crokit"), so the amount now runs straight and
+  level on a horizontal text path across the label — digits on one
+  even baseline. The label shape stays wrapped/curved and sitting
+  higher, the white sub-line keeps its gentle curve, and the count-up
+  and gold-fill behaviour are unchanged. This release also carries
+  the unshipped v1.2.1 home-screen icon set and the v1.3.0 wrapped
+  label below.
+- **1.3.0** — wrapped pot label (Rule 30 redesign, Dec 27, 2026):
+  the amount label on the gold pot is now an SVG band that wraps the
+  pot — curved top/bottom edges rising at the sides, sitting higher on
+  the pot body (top edge ≈50% of the display height), gold amount and
+  white sub-line on matching curved text paths — replacing the flat
+  plaque, per Abir's approved sample
+  (`assets/gold-pot-label-wrapped-approved-2026-12-27.png` in the
+  hagbad workspace). Count-up and gold-fill behaviour unchanged. This
+  release also carries the v1.2.1 home-screen icon set below, which
+  was built into the local files earlier the same day but never
+  shipped on its own.
 - **1.0.0** — first standalone build: accounts, hagbads, gold pot,
   honesty records, board, packages (US$6.94 / US$13.87).
 - **1.0.1** — self-check watchdog + `/health` (Dec 26, 2026).
 - **1.1.0** — automatic daily database backups, 7 kept (Dec 26, 2026).
+- **1.2.1** — proper phone home-screen icon (Dec 27, 2026): PWA
+  manifest (`public/manifest.json`, name "Hagbad Calculator",
+  short_name "Hagbad", standalone display, deep green `#0b3d2e`)
+  plus gold-pot icons (192, 512, maskable 512, apple-touch-icon 180)
+  under `public/icons/`, and the matching head links/meta in
+  `index.html`. Before this, the app only had a browser-tab favicon.
 - **1.2.0** — anti-account-sharing fixes (Rule 33, Dec 27, 2026):
   one device at a time (a new sign-in signs out older sessions),
   free member accounts (spot holders use the app with no package;

@@ -37,6 +37,16 @@ public/
   i18n.js          All wording in English / Soomaali / Arabic (Arabic RTL).
   styles.css       Deep green + gold theme, big tap buttons.
   assets/          The approved gold pot artwork (full pot + empty pot).
+                   The pot's amount label is an SVG band in app.js /
+                   styles.css that wraps the pot (v1.3.0, Rule 30):
+                   curved edges, sitting higher on the body, sub-line on
+                   a curved text path; the amount itself runs straight
+                   and level (v1.3.1) so its digits sit evenly.
+  manifest.json    PWA manifest (v1.2.1) — "Add to Home Screen" installs
+                   the app as "Hagbad" with the gold-pot icon.
+  icons/           Home-screen icons from the gold pot artwork: 192 and
+                   512 PNGs, a maskable 512 (extra padding for Android's
+                   circle mask), and a 180 apple-touch-icon.
 data/              Created at runtime — holds hagbad.db (not in git).
 ```
 
