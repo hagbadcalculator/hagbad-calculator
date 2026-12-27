@@ -18,5 +18,12 @@
 <div id="app"><p class="loading">Loading…</p></div>
 <script src="/i18n.js"></script>
 <script src="/app.js"></script>
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
+</script>
 </body>
 </html>
