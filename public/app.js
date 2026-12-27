@@ -179,6 +179,28 @@ function header() {
 
 let authMode = "signin"; // signin | signup
 
+
+function shareCard() {
+  const d = t();
+  return `<div class="card"><button class="gold big" onclick="shareApp()">${esc(d.shareApp)}</button><p class="dim small" id="share-msg"></p></div>`;
+}
+
+async function shareApp() {
+  const d = t();
+  const url = "https://hagbadcalculator.com";
+  if (navigator.share) {
+    try { await navigator.share({ title: "Hagbad Calculator", text: d.shareText, url }); } catch (e) { /* user closed the share sheet */ }
+    return;
+  }
+  const el = document.getElementById("share-msg");
+  try {
+    await navigator.clipboard.writeText(d.shareText + " " + url);
+    if (el) el.textContent = d.linkCopied;
+  } catch (e) {
+    if (el) el.textContent = url;
+  }
+}
+
 function renderAuth(board) {
   const d = t();
   const form =
@@ -203,7 +225,7 @@ function renderAuth(board) {
       <p class="dim">${esc(d.freeMemberOffer)}</p>
       <button class="big" onclick="doSignUp(true)">${esc(d.createFreeMember)}</button>
       <button class="big" onclick="authMode='signin';render()">${esc(d.haveAccount)}</button>`;
-  app().innerHTML = header() + `<div class="card">${form}</div>` + boardHtml(board);
+  app().innerHTML = header() + `<div class="card">${form}</div>` + shareCard() + boardHtml(board);
 }
 
 async function doSignIn() {
@@ -404,6 +426,7 @@ function renderDashboard(dash, board) {
       <button onclick="state.view='packages';render()">${esc(d.choosePackage)}</button>
     </div>
     <button class="gold big" onclick="startSetup()">${esc(d.newHagbad)}</button>
+    ${shareCard()}
     <h2>${esc(d.myHagbads)}</h2>
     ${dash.organized.length ? dash.organized.map(hagbadCard).join("") : `<p class="dim">${esc(d.noneYet)}</p>`}
     <h2>${esc(d.memberHagbads)}</h2>
