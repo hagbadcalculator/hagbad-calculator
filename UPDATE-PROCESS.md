@@ -39,6 +39,12 @@ but nothing goes live untested.
 
 ## Version history
 
+- **1.3.3** — bigger text (Dec 27, 2026): at Abir's direction during
+  her phone check ("can the texts/fonts be bigger"), the app's type
+  scale went up throughout — body 18→21px, headings up (h1 33→38,
+  h2 27→31, h3 23→26), small text 15→17, buttons and inputs
+  1.125→1.25rem with taller tap areas, big buttons 1.25→1.45rem.
+  The gold pot's SVG label text is artwork and is unchanged.
 - **1.3.2** — empty-board wording (Dec 27, 2026): at Abir's direction
   during her phone check, the board's empty message changed from
   "No hagbads are looking for members right now." to "Be the first
