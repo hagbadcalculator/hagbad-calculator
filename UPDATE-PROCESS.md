@@ -39,6 +39,21 @@ but nothing goes live untested.
 
 ## Version history
 
+- **1.3.5** — Soomaali + Arabic audit (Dec 27, 2026): at Abir's
+  direction ("double and triple check spelling and grammar… xox
+  everything"), Abi personally read all 196 strings in each
+  language plus the agreement list and score words, and ran
+  scripted cross-checks (key parity, number parity, digit-style
+  scan). Found and fixed: Arabic package notes quoted the OLD
+  $10/$20 prices instead of US$6.94/US$13.87 (2 strings); two
+  Soomaali grammar errors (verb agreement in qOften; masculine
+  verb in swapDone) plus three Soomaali wording improvements;
+  Arabic digits standardized to Western digits in 5 strings
+  (matching how the app displays numbers); the new Arabic
+  boardEmpty line aligned to the app's حكباد spelling. All checks
+  pass on the fixed file. Abi is fluent but not a native speaker
+  of either language — a native-speaker pass before wide launch
+  is still recommended.
 - **1.3.4** — bigger text, round two (Dec 27, 2026): Abir saw the
   v1.3.3 picture and said "Bigger still," so the scale went up
   again — body 21→24px, h1 38→44, h2 31→36, h3 26→30, small
