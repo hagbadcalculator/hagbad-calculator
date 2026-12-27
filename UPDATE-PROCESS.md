@@ -39,6 +39,15 @@ but nothing goes live untested.
 
 ## Version history
 
+- **1.3.6** — installable app fix (Dec 27, 2026): Abir reported
+  the app "is not downloading to my phone." Abi's own check found
+  the cause: the app had a manifest and icons but NO service
+  worker, which Android requires before it offers a real install.
+  Added public/sw.js (app-shell cache; /api/ and /health are
+  network-only, pages network-first so updates show right away),
+  registered it in index.html, and added tests proving /sw.js is
+  served and registered. This also clears a requirement for the
+  Google Play (TWA) route.
 - **1.3.5** — Soomaali + Arabic audit (Dec 27, 2026): at Abir's
   direction ("double and triple check spelling and grammar… xox
   everything"), Abi personally read all 196 strings in each
