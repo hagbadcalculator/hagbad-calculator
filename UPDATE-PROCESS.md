@@ -39,6 +39,12 @@ but nothing goes live untested.
 
 ## Version history
 
+- **1.3.2** — empty-board wording (Dec 27, 2026): at Abir's direction
+  during her phone check, the board's empty message changed from
+  "No hagbads are looking for members right now." to "Be the first
+  to open a hagbad for members here." (her chosen wording), with
+  matching Soomaali and Arabic lines (Abi's translations, not yet
+  native-reviewed).
 - **1.3.1** — pot amount straightened (Dec 27, 2026): Abir spotted
   that the amount's digits sat crooked on the curved text path
   ("the 000 are little crokit"), so the amount now runs straight and
