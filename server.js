@@ -589,6 +589,11 @@ function hashToken(token) {
 }
 
 function startSession(userId) {
+  // Rule 33: one device at a time. A new sign-in (or sign-up) signs out
+  // every older session for this user, so a shared password cannot keep
+  // several people signed in at once — the newest sign-in wins and the
+  // older devices are signed out on their next request.
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
   const token = crypto.randomBytes(TOKEN_BYTES).toString("hex");
   const now = Date.now();
   db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
@@ -621,6 +626,15 @@ function publicUser(user) {
     planStartedAt: user.plan_started_at ? new Date(user.plan_started_at).toISOString() : null,
     freeUntil,
   };
+}
+
+// Spots are matched to accounts by the email the organizer typed
+// (roleIn also matches on holder_email, case-insensitively). When a
+// person creates an account AFTER being named on a spot, backfill the
+// spot's holder_user_id so the link is stored, not just computed.
+function linkSpotsFor(user) {
+  db.prepare("UPDATE spots SET holder_user_id = ? WHERE holder_user_id IS NULL AND holder_email = ?")
+    .run(user.id, user.email.toLowerCase());
 }
 
 // ---------- honesty helpers ----------
@@ -773,6 +787,7 @@ const Actions = {
       .prepare("INSERT INTO users (email, password_hash, display_name, pkg, created_at) VALUES (?, ?, ?, 'none', ?)")
       .run(email, hashPassword(password), displayName, Date.now());
     const user = q.userById.get(Number(info.lastInsertRowid));
+    linkSpotsFor(user);
     const token = startSession(user.id);
     return { token, user: publicUser(user) };
   },
@@ -785,6 +800,7 @@ const Actions = {
     if (!user || !verified) {
       throw new Error("Email or password is not right. Please try again.");
     }
+    linkSpotsFor(user);
     const token = startSession(user.id);
     return { token, user: publicUser(user) };
   },
@@ -822,6 +838,7 @@ const Actions = {
 
   getDashboard(args) {
     const user = requireUser(args.token);
+    linkSpotsFor(user);
     const all = db.prepare("SELECT * FROM hagbads ORDER BY id DESC").all();
     const organized = [];
     const memberOf = [];
@@ -892,13 +909,24 @@ const Actions = {
     if (listed && user.pkg !== "full") {
       throw new Error("Listing a hagbad on the board is part of the Full package.");
     }
-    if (user.pkg === "simplified") {
+    // Rule 33: one account runs only a few hagbads at a time, so a
+    // shared login cannot run everyone's hagbads. Simplified: 1 active
+    // hagbad. Full: up to 3 active hagbads. Ended hagbads do not count.
+    const ACTIVE_LIMITS = { simplified: 1, full: 3 };
+    const activeLimit = ACTIVE_LIMITS[user.pkg];
+    if (activeLimit) {
       const active = db
-        .prepare("SELECT * FROM hagbads WHERE organizer_id = ? AND status = 'active'")
-        .all(user.id);
-      if (active.length >= 1) {
-        throw new Error("The Simplified package runs one hagbad at a time. Finish it first, or move to Full.");
+        .prepare("SELECT COUNT(*) AS n FROM hagbads WHERE organizer_id = ? AND status = 'active'")
+        .get(user.id);
+      if (active && active.n >= activeLimit) {
+        throw new Error(
+          user.pkg === "simplified"
+            ? "The Simplified package runs 1 hagbad at a time. End a hagbad first, or upgrade to the Full package."
+            : "The Full package runs up to 3 hagbads at a time. End a hagbad first to start another one.",
+        );
       }
+    }
+    if (user.pkg === "simplified") {
       // $6.94 Simplified: no cap on spots, but one hagbad may run at most
       // 12 months, first collection date to last. $13.87 Full has no limit.
       const lastChosen = roundDates ? roundDates[roundDates.length - 1] : undefined;

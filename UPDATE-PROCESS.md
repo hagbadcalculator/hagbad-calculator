@@ -43,3 +43,9 @@ but nothing goes live untested.
   honesty records, board, packages (US$6.94 / US$13.87).
 - **1.0.1** — self-check watchdog + `/health` (Dec 26, 2026).
 - **1.1.0** — automatic daily database backups, 7 kept (Dec 26, 2026).
+- **1.2.0** — anti-account-sharing fixes (Rule 33, Dec 27, 2026):
+  one device at a time (a new sign-in signs out older sessions),
+  free member accounts (spot holders use the app with no package;
+  creating/listing/joining stay paid), and active hagbad limits
+  (Simplified 1 at a time, Full up to 3), plus the password-sharing
+  warning on the sign-in page in all three languages.

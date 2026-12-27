@@ -104,8 +104,30 @@ notices:
   score, board listing and joining, stacked hagbad (a spot held by a
   group), swaps with organizer approval, date requests, covered-by marks,
   second organizer + hand-over, final report card, currency converter,
-  many hagbads at once, no time limit.
+  up to 3 hagbads running at once, no time limit.
 - First month free. Choosing a package stores the plan and starts the
   free month; card details are collected before the second month — there
   is deliberately **no** payment screen in the app, and the app never
   takes a cut of the pool money.
+
+## Account-sharing protections (Rule 33, v1.2.0)
+
+- **One device at a time:** a successful sign-in (or sign-up) deletes
+  every older session for that user. Only the newest sign-in stays
+  signed in; older devices are signed out on their next request, so a
+  shared password cannot keep several people signed in at once.
+- **Free member accounts:** a person who is a spot holder in someone
+  else's hagbad never needs the organizer's password. They create a
+  free account (no package) with the email the organizer put on their
+  spot, and they can see the hagbads they are in, whose turn it is,
+  what they have paid, and their own honesty record. Creating a
+  hagbad, listing one on the board, and joining one from the board
+  stay paid-package actions and are refused on the server for free
+  accounts. The organizers-only honesty boundary is unchanged.
+- **Active hagbad limits (server-enforced at creation):** Simplified
+  runs at most **1** active hagbad at a time; Full runs at most **3**.
+  Ended hagbads do not count. The refusal message names the limit and
+  the way forward (end a hagbad, or upgrade from Simplified).
+- The sign-in page warns, in all three languages, that sharing a
+  password puts the owner's hagbads and honesty records at risk and
+  that members get their own free account.

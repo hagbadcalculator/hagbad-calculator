@@ -49,13 +49,19 @@ async function main() {
 
     const amina = await api("signUp", { email: "amina@example.com", password: "password-2", displayName: "Amina" });
     check("sign-up member Amina", amina.status === 200 && !!amina.data.token);
-    const aminaT = amina.data.token;
+    let aminaT = amina.data.token;
 
     const dup = await api("signUp", { email: "amina@example.com", password: "password-9", displayName: "Copy" });
     check("duplicate email refused", dup.status === 400);
 
     const good = await api("signIn", { email: "amina@example.com", password: "password-2" });
     check("sign-in with correct password", good.status === 200 && !!good.data.token);
+    // Rule 33: one device at a time — the new sign-in kills the first session.
+    const stale = await api("getMe", { token: aminaT });
+    check("second sign-in kills the first session (one device at a time)", stale.status === 200 && stale.data.user === null);
+    const fresh = await api("getMe", { token: good.data.token });
+    check("the newest session stays signed in", fresh.status === 200 && !!fresh.data.user && fresh.data.user.email === "amina@example.com");
+    aminaT = good.data.token;
     const bad = await api("signIn", { email: "amina@example.com", password: "wrong-password" });
     check("sign-in with WRONG password refused", bad.status === 400 && /not right/.test(bad.data.error || ""), bad.data.error || "");
 
@@ -186,6 +192,89 @@ async function main() {
     });
     check("Simplified: group (stacked) spot refused — Full feature", groupOnSimp.status === 400);
 
+    // --- Rule 33: Simplified runs at most 1 ACTIVE hagbad ---
+    const secondSimp = await api("createHagbad", {
+      token: simp.data.token, contribution: 50, spotsCount: 2, frequency: "monthly", currency: "CAD",
+      converterEnabled: false, converterRate: null, converterToCurrency: null,
+      startDate: "2027-01-01", roundDates: null, spots: spotsN(2),
+      agreement: [true, true, true, true, true], listed: false, requiresGoodStanding: false,
+    });
+    check("Simplified: 2nd active hagbad REFUSED (limit 1, names ending one or upgrading)", secondSimp.status === 400 && /1 hagbad at a time/.test(secondSimp.data.error || "") && /End a hagbad first/.test(secondSimp.data.error || ""), secondSimp.data.error || "");
+    const endSimp = await api("endHagbad", { token: simp.data.token, hagbadId: justRight.data.hagbadId });
+    check("Simplified: end the first hagbad", endSimp.status === 200);
+    const afterEnd = await api("createHagbad", {
+      token: simp.data.token, contribution: 50, spotsCount: 2, frequency: "monthly", currency: "CAD",
+      converterEnabled: false, converterRate: null, converterToCurrency: null,
+      startDate: "2027-01-01", roundDates: null, spots: spotsN(2),
+      agreement: [true, true, true, true, true], listed: false, requiresGoodStanding: false,
+    });
+    check("Simplified: can create again once the first has ended (ended ones do not count)", afterEnd.status === 200 && afterEnd.data.hagbadId > 0, JSON.stringify(afterEnd.data));
+
+    // --- Rule 33: Full runs at most 3 ACTIVE hagbads ---
+    const full3 = await api("signUp", { email: "full3@example.com", password: "password-6", displayName: "Full Three" });
+    await api("choosePackage", { token: full3.data.token, pkg: "full" });
+    const mkSmall = (token) => api("createHagbad", {
+      token, contribution: 25, spotsCount: 2, frequency: "monthly", currency: "USD",
+      converterEnabled: false, converterRate: null, converterToCurrency: null,
+      startDate: "2027-01-01", roundDates: null,
+      spots: [{ name: "One", email: "", isGroup: false }, { name: "Two", email: "", isGroup: false }],
+      agreement: [true, true, true, true, true], listed: false, requiresGoodStanding: false,
+    });
+    const f1 = await mkSmall(full3.data.token);
+    const f2 = await mkSmall(full3.data.token);
+    const f3 = await mkSmall(full3.data.token);
+    check("Full: 3 active hagbads accepted", f1.status === 200 && f2.status === 200 && f3.status === 200);
+    const f4 = await mkSmall(full3.data.token);
+    check("Full: 4th active hagbad REFUSED (limit 3, names ending one first)", f4.status === 400 && /3 hagbads at a time/.test(f4.data.error || "") && /End a hagbad first/.test(f4.data.error || ""), f4.data.error || "");
+
+    // --- Rule 33: free member account (no package) ---
+    // The organizer names the member on a spot by email BEFORE the
+    // member has an account; the free account must still match the spot.
+    const org2 = await api("signUp", { email: "org2@example.com", password: "password-7", displayName: "Organizer Two" });
+    await api("choosePackage", { token: org2.data.token, pkg: "full" });
+    const memberHagbad = await api("createHagbad", {
+      token: org2.data.token, contribution: 40, spotsCount: 2, frequency: "monthly", currency: "USD",
+      converterEnabled: false, converterRate: null, converterToCurrency: null,
+      startDate: "2027-01-05", roundDates: null,
+      spots: [
+        { name: "Free Member", email: "memberfree@example.com", isGroup: false },
+        { name: "Partner", email: "", isGroup: false },
+      ],
+      agreement: [true, true, true, true, true], listed: false, requiresGoodStanding: false,
+    });
+    check("setup: organizer creates a hagbad naming a not-yet-registered member by email", memberHagbad.status === 200, JSON.stringify(memberHagbad.data));
+    const free = await api("signUp", { email: "memberfree@example.com", password: "password-8", displayName: "Free Member" });
+    check("free member signs up with NO package", free.status === 200 && free.data.user.pkg === "none");
+    const freeDash = await api("getDashboard", { token: free.data.token });
+    check(
+      "free member's dashboard shows the hagbad they are a spot holder in",
+      freeDash.status === 200 && (freeDash.data.memberOf || []).some((h) => h.id === memberHagbad.data.hagbadId),
+      JSON.stringify((freeDash.data && freeDash.data.memberOf) || []),
+    );
+    const freeView = await api("getHagbad", { token: free.data.token, hagbadId: memberHagbad.data.hagbadId });
+    check(
+      "free member can open the hagbad: sees whose turn it is and what they have paid",
+      freeView.status === 200 &&
+        freeView.data.hagbad.role === "member" &&
+        freeView.data.mySpotId > 0 &&
+        Array.isArray(freeView.data.myPayments) &&
+        freeView.data.myPayments.length === 1 &&
+        freeView.data.rounds[0].receiverName === "Free Member",
+    );
+    check("free member gets NO member-honesty list (organizers-only boundary intact)", Array.isArray(freeView.data.memberHonesty) && freeView.data.memberHonesty.length === 0);
+    const freeMe = await api("getMe", { token: free.data.token });
+    check("free member sees their OWN honesty record", freeMe.status === 200 && freeMe.data.honesty && freeMe.data.honesty.score === 600);
+    const freeCreate = await api("createHagbad", {
+      token: free.data.token, contribution: 10, spotsCount: 2, frequency: "monthly", currency: "USD",
+      converterEnabled: false, converterRate: null, converterToCurrency: null,
+      startDate: "2027-01-01", roundDates: null,
+      spots: [{ name: "A", email: "", isGroup: false }, { name: "B", email: "", isGroup: false }],
+      agreement: [true, true, true, true, true], listed: false, requiresGoodStanding: false,
+    });
+    check("free member CANNOT create a hagbad (needs a package)", freeCreate.status === 400 && /package/i.test(freeCreate.data.error || ""), freeCreate.data.error || "");
+    const freeJoin = await api("joinHagbad", { token: free.data.token, hagbadId: hid });
+    check("free member CANNOT join an open hagbad from the board (needs a package)", freeJoin.status === 400 && /Full package/.test(freeJoin.data.error || ""), freeJoin.data.error || "");
+
     // --- join from the board (Full) ---
     const joiner = await api("signUp", { email: "joiner@example.com", password: "password-5", displayName: "Joiner" });
     await api("choosePackage", { token: joiner.data.token, pkg: "full" });
@@ -223,7 +312,7 @@ async function main() {
       "/health carries time/uptime/version/incidents/backup fields and NO sensitive data",
       typeof health.time === "string" &&
         health.uptimeSeconds >= 0 &&
-        health.version === "1.1.0" &&
+        health.version === "1.2.0" &&
         health.incidents24h === 0 &&
         typeof health.backups === "number" &&
         (health.lastBackup === null || typeof health.lastBackup === "string") &&
@@ -285,7 +374,7 @@ async function main() {
     "  const kept = fsx.readdirSync(bdir).filter((n) => nameRe.test(n));",
     "  out.prunedTo7 = kept.length === 7 && [...realOnes].every((n) => kept.includes(n));",
     "  const h2 = app.healthStatus();",
-    "  out.healthBackup = h2.version === '1.1.0' && h2.backups === 7 && typeof h2.lastBackup === 'string';",
+    "  out.healthBackup = h2.version === '1.2.0' && h2.backups === 7 && typeof h2.lastBackup === 'string';",
     "  console.log(JSON.stringify(out));",
     "  process.exit(0);",
     "})().catch((e) => { console.error(e); process.exit(1); });",
@@ -312,7 +401,7 @@ async function main() {
   check("backup file opens as a valid SQLite database with the app tables", !!wd && wd.backupValid === true);
   check("health_log records the backup (backup-created fix)", !!wd && wd.backupLogged === true);
   check("backup pruning keeps only the newest 7 (real backups survive)", !!wd && wd.prunedTo7 === true);
-  check("healthStatus reports lastBackup, backups=7 and version 1.1.0", !!wd && wd.healthBackup === true);
+  check("healthStatus reports lastBackup, backups=7 and version 1.2.0", !!wd && wd.healthBackup === true);
   fs.rmSync(WD_DIR, { recursive: true, force: true });
 
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
