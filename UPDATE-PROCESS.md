@@ -124,3 +124,16 @@ but nothing goes live untested.
   creating/listing/joining stay paid), and active hagbad limits
   (Simplified 1 at a time, Full up to 3), plus the password-sharing
   warning on the sign-in page in all three languages.
+
+## v1.3.8 — Share button (2026-12-27)
+
+At the owner's request: a big gold **"Share this app"** button now sits on the
+sign-in screen and on the dashboard. It uses the phone's share sheet
+(`navigator.share`) with the words "Save together, one round at a time — try
+the Hagbad Calculator:" and the link https://hagbadcalculator.com; on browsers
+without a share sheet it copies the text + link and says "Link copied — paste
+it in WhatsApp to share it." Wording in EN/SO/AR (new i18n keys shareApp,
+shareText, linkCopied; SO/AR are Abi's translations, not native-reviewed).
+Service-worker cache bumped to hagbad-shell-v1.3.8. E2E suite: ALL CHECKS
+PASSED (86 checks, incl. two new share checks and the version pins moved to
+1.3.8).
