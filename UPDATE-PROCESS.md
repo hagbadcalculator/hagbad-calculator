@@ -137,3 +137,14 @@ shareText, linkCopied; SO/AR are Abi's translations, not native-reviewed).
 Service-worker cache bumped to hagbad-shell-v1.3.8. E2E suite: ALL CHECKS
 PASSED (86 checks, incl. two new share checks and the version pins moved to
 1.3.8).
+
+## v1.3.9 — Install instructions inside the WhatsApp share text (2026-12-27)
+
+At the owner's direction ("add instructions on how to install it on your home
+screen — on the WhatsApp share"): the shareText in all three languages now
+carries the install steps, so every WhatsApp share from the in-app Share
+button arrives with them: Android — open in Chrome, tap the menu, tap Install
+app; iPhone — open in Safari, tap Share, Add to Home Screen. (The same steps
+were also added to poster v5.) SO/AR wording is Abi's translation, not
+native-reviewed. Service-worker cache bumped to hagbad-shell-v1.3.9. E2E
+suite: ALL CHECKS PASSED.
