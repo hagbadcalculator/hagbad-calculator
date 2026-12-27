@@ -1,11 +1,11 @@
-// Hagbad Calculator service worker (v1.3.7).
+// Hagbad Calculator service worker (v1.3.8).
 // Makes the app installable on phones (Add to Home Screen / Install)
 // and keeps the app shell loading fast. It NEVER caches account data:
 // /api/ and /health always go to the network, and pages are
 // network-first so a new version shows up right away.
 "use strict";
 
-const CACHE = "hagbad-shell-v1.3.7";
+const CACHE = "hagbad-shell-v1.3.8";
 const SHELL = [
   "/",
   "/index.html",
